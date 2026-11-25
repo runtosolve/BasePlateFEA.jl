@@ -1,7 +1,7 @@
 # Example: viewer page and still images from a saved result.
 #   julia --project=makie_viewer makie_viewer/example.jl <result.jls> <output dir> [serve]
 # <result.jls> is a `BasePlateFEA.Result` written with `Serialization.serialize`.
-using Serialization, BasePlateFEA
+using Serialization, BasePlateFEA, ShowMeFEA
 include(joinpath(@__DIR__, "BasePlateViewer.jl"))
 using .BasePlateViewer
 

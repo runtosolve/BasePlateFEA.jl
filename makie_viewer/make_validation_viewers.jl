@@ -1,7 +1,7 @@
 # Makie viewer pages for the Barcelona validation runs, with the test curves overlaid.
 #   julia --project=makie_viewer makie_viewer/make_validation_viewers.jl <validation dir> <results dir> <suffix> [second_order] [max_frames]
 # Every `<type>_N<load>_<suffix>.jls` in <results dir> becomes `<validation dir>/viewers_makie/<same name>.html`.
-using Serialization, DelimitedFiles, BasePlateFEA
+using Serialization, DelimitedFiles, BasePlateFEA, ShowMeFEA
 include(joinpath(@__DIR__, "BasePlateViewer.jl"))
 using .BasePlateViewer
 
@@ -32,9 +32,9 @@ function main(vdir, resdir, suffix, second_order = false, max_frames = 40)
         name = splitext(f)[1]; path = joinpath(out, name * ".html")
         res = deserialize(joinpath(resdir, f))
         v = VizData(res; max_frames, second_order, history = full_history(joinpath(resdir, name * ".csv")),
-                    actuator_length = 1250 / 25.4)   # axial jack of the Barcelona rig, hinge to hinge, 1250 mm
-        export_viewer(path, v; title = "Type $typ, N = $(m[2] |> x -> replace(x, "p" => ".")) kip",
-                      subtitle = name, curves = test_curves(vdir, typ, N))
+                    actuator_length = 1250 / 25.4,   # axial jack of the Barcelona rig, hinge to hinge, 1250 mm
+                    curves = test_curves(vdir, typ, N))
+        export_viewer(path, v; title = "Type $typ, N = $(m[2] |> x -> replace(x, "p" => ".")) kip", subtitle = name)
         println(name, ".html  ", round(filesize(path) / 1e6, digits = 1), " MB"); flush(stdout)
         res = v = nothing; GC.gc()
     end
