@@ -11,7 +11,8 @@ function main(vdir)
     println(io, "case,dK_steel,dK_beam,dK_support,dK_concrete,w_axial_ratio,K0_octave,K0_julia,theta_ratio_at_half_Mmax,theta_octave_at_Mmax,theta_julia_at_Mmax,theta_octave_after_one_newton_correction,octave_residual_over_step_load")
     for typ in (:A, :B, :C), N in (5.0, 10.0, 15.0, 20.0)
         tag = "$(typ)_N$(Int(N))"
-        inp = BasePlateInput(geometry = barcelona_geometry(typ))
+        inp = BasePlateInput(geometry = barcelona_geometry(typ), contact_stiffness = 5000.0, contact_yield = 50.0,
+                             contact_hardening = 11.0, link_area = :average)   # the MATLAB contact model
         mesh = mesh_from_matlab(dir, tag, inp)
         nn = B.nnodes(mesh); ncb = length(mesh.bp_nodes)
         rdK(name, n) = (t = readdlm(joinpath(dir, "$(tag)_$(name).txt"), ','); sparse(Int.(t[:, 1]), Int.(t[:, 2]), t[:, 3], n, n))

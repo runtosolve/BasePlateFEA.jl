@@ -27,7 +27,7 @@ struct Model
     link_dmax::Vector{Float64}
 end
 
-function Model(inp::BasePlateInput; mesh::Mesh = generate_mesh(inp))
+function Model(inp::BasePlateInput; mesh::Mesh = generate_mesh(inp), link_law::Union{Nothing,SpringLaw} = nothing)
     shell = ShellModel(mesh, inp)
     Ks = shell.K_lin + beam_stiffness(mesh, inp) + support_stiffness(mesh, inp)
     K_const = blockdiag(Ks, concrete_stiffness(mesh, inp))
@@ -36,7 +36,7 @@ function Model(inp::BasePlateInput; mesh::Mesh = generate_mesh(inp))
            inp.link_area == :tributary ? copy(mesh.bp_area) : throw(ArgumentError("link_area must be :average or :tributary"))
     return Model(inp, mesh, shell, K_const,
                  inp.bolt_law === nothing ? elastic_hardening_spring(inp.bolt_stiffness, inp.bolt_yield, inp.bolt_hardening) : inp.bolt_law,
-                 elastic_hardening_spring(inp.contact_stiffness, inp.contact_yield, inp.contact_hardening),
+                 link_law === nothing ? elastic_hardening_spring(inp.contact_stiffness, inp.contact_yield, inp.contact_hardening) : link_law,
                  area, zeros(length(mesh.bolt_nodes)), zeros(ncb))
 end
 

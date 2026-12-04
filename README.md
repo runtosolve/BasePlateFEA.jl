@@ -45,9 +45,11 @@ All defaults of `BasePlateInput` are the November 2026 MATLAB values; see its do
   built element by element in `src/shell.jl` from those packages' internal functions, because the
   model mixes element types, thicknesses and materials.
 * Quirks of the MATLAB code that are reproduced on purpose: the rigid-link torsional stiffness
-  `G J / L³`, the contact law scaled by the mean nodal area (`link_area = :average`), the
+  `G J / L³`, the
   Boussinesq patch of 1/10 of √(nodal area), and dropping concrete stiffness entries below 1 % of
-  the largest.
+  the largest. The MATLAB contact model (5000 ksi/in with no crushing below 50 ksi, scaled by the
+  mean nodal area) is no longer the default; pass `contact_stiffness = 5000, contact_yield = 50,
+  contact_hardening = 11, link_area = :average` to reproduce it.
 
 ## Viewer
 

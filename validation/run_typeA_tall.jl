@@ -47,16 +47,22 @@ function main(outdir, N, tag, imp = 0.0, kb = 120.0, θmax = 0.08, typ = :A, max
         pts = [parse.(Float64, split(p, ',')) for p in split(ENV["BPFEA_BOLT_LAW"], ';')]
         extra = (; extra..., bolt_law = SpringLaw(vcat(-1000.0, 0.0, first.(pts)), vcat(0.0, 0.0, last.(pts))))
     end
+    link_law = nothing
+    if haskey(ENV, "BPFEA_CONTACT_LAW")   # contact law as "d1,s1;d2,s2;..." (closure in, stress ksi) for the points after (0, 0)
+        pts = [parse.(Float64, split(p, ',')) for p in split(ENV["BPFEA_CONTACT_LAW"], ';')]
+        link_law = SpringLaw(vcat(-1000.0, 0.0, first.(pts)), vcat(0.0, 0.0, last.(pts)))
+    end
+    haskey(ENV, "BPFEA_LINK_AREA") && (extra = (; extra..., link_area = Symbol(ENV["BPFEA_LINK_AREA"])))   # :average or :tributary
     mode = parse(Int, get(ENV, "BPFEA_MODE", "1"))
     inp = pure ? tall_input(typ; bolt_stiffness = kb, Ht = 1e9, extra...) : tall_input(typ; bolt_stiffness = kb, extra...)
     mesh = generate_mesh(inp)
     t0 = time()
     if imp != 0
-        λ, Φ = buckling_modes(Model(inp; mesh); N, M = 40.0, nmodes = max(4, mode))
+        λ, Φ = buckling_modes(Model(inp; mesh, link_law); N, M = 40.0, nmodes = max(4, mode))
         @printf("buckling load factors for N = %g kip, M = 40 kip-in: %s\n", N, string(round.(λ, digits = 3)))
         mesh = apply_imperfection(mesh, Φ[:, mode], imp * inp.geometry.tu)
     end
-    res = analyze(Model(inp; mesh); N, Mmax = 500.0, θmax, dM0 = 0.2, dM_max = 2.0, dθ_max = θmax / 80, max_steps, trace_failures = get(ENV, "BPFEA_TRACE", "") == "1", control = Symbol(get(ENV, "BPFEA_CONTROL", "displacement")))
+    res = analyze(Model(inp; mesh, link_law); N, Mmax = 500.0, θmax, dM0 = 0.2, dM_max = 2.0, dθ_max = θmax / 80, max_steps, trace_failures = get(ENV, "BPFEA_TRACE", "") == "1", control = Symbol(get(ENV, "BPFEA_CONTROL", "displacement")))
     name = "$(typ)_N$(loadtag(N))_$(tag)"
     save_curve(joinpath(outdir, name * ".csv"), res)
     serialize(joinpath(outdir, name * ".jls"), thin(res))

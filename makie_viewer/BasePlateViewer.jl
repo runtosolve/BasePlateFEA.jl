@@ -30,27 +30,60 @@ extra moment–rotation curves, named tuples `(label, kind, θ, M)` with `kind =
 `second_order` reports the base moment including `N δ` (`BasePlateFEA.base_moment`). `actuator_length` is the
 hinge-to-hinge length of the axial actuator of the test rig (drawn when the upright is modelled up to the load
 point). The plate is one part and all upright walls another (one "Upright" checkbox).
+
+When the model reaches the load point (tall uprights, `H = Ht`) and `top_plate = true`, a plate is
+drawn at the top of the upright as a display-only "Top plate" part: `top_plate_size = (x, y, thickness)`, the same
+for every model, centred on the upright cross-section, moving rigidly with the master node, no stresses (it is not part of the analysis). The two flange points where the rotation is read
+are shown as the "Rotation gauges" overlay. `anchor_limits = (xmin, xmax, ymin, ymax)` fixes the axes of the
+anchor tension–elongation chart, so that pages of different runs share one scale.
 """
 function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, second_order::Bool = false, thickness_scale::Real = 1.0,
-                           history = nothing, actuator_length::Real = 0.0, curves = [])
+                           history = nothing, actuator_length::Real = 0.0, curves = [], top_plate::Bool = true, top_plate_size = (6.0, 6.0, 0.375),
+                           anchor_limits = nothing)
     m = res.model.mesh; nn = size(m.x, 1); inp = res.model.inp
     els = [e for e in 1:length(m.conn) if !m.hole[e]]
     plate_els = [e for e in els if m.part[e] == 1]; up_els = [e for e in els if m.part[e] != 1]
     steel(p) = BasePlateFEA.part_steel(inp, Int(p))
     fyv(p) = (st = steel(p); isfinite(st.fy) ? Float64(st.fy) : Inf)
     normals(es) = [Tuple(Float64.(m.frames[m.part[e]][:, 3])) for e in es]
-    parts = [ShellPart("Plate", [m.conn[e] for e in plate_els]; thickness = [m.thickness[e] for e in plate_els], fy = fyv(1), normals = normals(plate_els))]
+    parts = [ShellPart("Plate", [m.conn[e] for e in plate_els]; thickness = [m.thickness[e] for e in plate_els], fy = fyv(1), normals = normals(plate_els), toggle = true)]
     if !isempty(up_els)
         fys = unique(fyv(m.part[e]) for e in up_els)
         length(fys) == 1 || @warn "upright walls have different yield stresses $(fys); the viewer uses $(fys[1]) for the yield band"
         push!(parts, ShellPart("Upright", [m.conn[e] for e in up_els]; thickness = [m.thickness[e] for e in up_els], fy = fys[1], normals = normals(up_els), toggle = true))
     end
-    model = ShellModel(m.x, parts; up = :z)
+    # display-only top plate (see the docstring): a grid of quads over the base plate's plan at the master node's height
+    h1, h2 = BasePlateFEA.rounded_heights(inp)
+    g = inp.geometry; master = m.master
+    has_top = top_plate && !isempty(up_els) && abs(h1 - h2) < 1e-6
+    ntx, nty = 12, 12
+    upn = unique(reduce(vcat, [m.conn[e] for e in up_els]; init = Int[]))   # centre of the upright cross-section (bounding box)
+    ctp = isempty(upn) ? (0.0, 0.0) : ((minimum(m.x[upn, 1]) + maximum(m.x[upn, 1])) / 2, (minimum(m.x[upn, 2]) + maximum(m.x[upn, 2])) / 2)
+    xtp = zeros(has_top ? (ntx + 1) * (nty + 1) : 0, 3)
+    if has_top
+        for j in 1:nty+1, i in 1:ntx+1
+            xtp[(j - 1) * (ntx + 1) + i, :] .= (ctp[1] + top_plate_size[1] * ((i - 1) / ntx - 0.5), ctp[2] + top_plate_size[2] * ((j - 1) / nty - 0.5), m.x[master, 3])
+        end
+    end
+    ntp = size(xtp, 1); ntp_el = has_top ? ntx * nty : 0
+    if has_top
+        tid(i, j) = nn + (j - 1) * (ntx + 1) + i
+        conn_tp = [[tid(i, j), tid(i + 1, j), tid(i + 1, j + 1), tid(i, j + 1)] for j in 1:nty for i in 1:ntx]
+        push!(parts, ShellPart("Top plate", conn_tp; thickness = Float64(top_plate_size[3]), normals = fill((0.0, 0.0, 1.0), ntp_el), toggle = true))
+    end
+    # rigid motion of the top plate nodes with the master node (finite rotation from the master's rotation vector)
+    function top_disp(f)
+        um = f.u[6(master-1)+1:6(master-1)+3]; φ = f.u[6(master-1)+4:6(master-1)+6]; a = sqrt(sum(abs2, φ))
+        K = [0 -φ[3] φ[2]; φ[3] 0 -φ[1]; -φ[2] φ[1] 0]
+        R = a < 1e-12 ? [1.0 0 0; 0 1 0; 0 0 1] + K : [1.0 0 0; 0 1 0; 0 0 1] + sin(a) / a * K + (1 - cos(a)) / a^2 * K * K
+        xm = m.x[master, :]
+        return reduce(hcat, [um .+ (R - [1.0 0 0; 0 1 0; 0 0 1]) * (xtp[i, :] .- xm) for i in 1:ntp]; init = zeros(3, 0))
+    end
+    model = ShellModel(vcat(m.x, xtp), parts; up = :z)
     order = vcat(plate_els, up_els)
     nf = length(res.frames)
     lo = vec(minimum(m.x, dims = 1)); hi = vec(maximum(m.x, dims = 1)); size_ = maximum(hi - lo)
-    plate_t = Float64(inp.geometry.t); master = m.master
-    h1, h2 = BasePlateFEA.rounded_heights(inp)
+    plate_t = Float64(inp.geometry.t)
     load_v = 1 / h2; load_m = -(1 - h1 / h2)                     # lateral force and moment at the master node per unit first-order M
     jack_a = Float64(actuator_length); has_act = jack_a > 0 && abs(load_m) < 1e-9
     Mb = [BasePlateFEA.base_moment(res.model, f; second_order) for f in res.frames]
@@ -67,15 +100,16 @@ function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, secon
     notes_f = String[]; notes_a = String[]
     for (k, f) in enumerate(res.frames)
         U = reshape(f.u[1:6nn], 6, nn)
-        fields = Dict{Symbol,Any}(key => f.fields[key][order] for key in ekeys)
-        fields[:uz] = U[3, :]
-        c = fill(NaN, nn); for (i, n) in enumerate(m.bp_nodes); c[n] = f.contact_stress[i]; end; fields[:contact] = c
+        Utp = top_disp(f)
+        fields = Dict{Symbol,Any}(key => vcat(f.fields[key][order], fill(NaN, ntp_el)) for key in ekeys)
+        fields[:uz] = vcat(U[3, :], Utp[3, :])
+        c = fill(NaN, nn + ntp); for (i, n) in enumerate(m.bp_nodes); c[n] = f.contact_stress[i]; end; fields[:contact] = c
         bstr = join([fmt(bolt[i, k]) for i in 1:nb], ", ")
         info = (f.step == 1 ? "Axial step" : "Moment step") * @sprintf(" &nbsp; <b>N</b> %s kip &nbsp; <b>M</b> %s kip-in &nbsp; <b>θ</b> %.5f rad &nbsp; ", fmt(Nv[k]), fmt(Mb[k]), θv[k]) *
                (has_act ? (j = jack(k); @sprintf("<b>F1</b> %.3f kip &nbsp; <b>F2</b> %s kip", j.F1, fmt(j.F2))) :
                           @sprintf("<b>axial</b> %s kip &nbsp; <b>lateral</b> %s kip", fmt(Nv[k]), fmt(load_v * M1[k]))) *
                " &nbsp; <b>bolt tension</b> $bstr kip &nbsp; <b>max contact</b> $(fmt(maximum(f.contact_stress))) ksi"
-        push!(frames, Frame(U[1:3, :]; fields, label = "Step $(k - 1) / $(nf - 1)", info))
+        push!(frames, Frame(hcat(U[1:3, :], Utp); fields, label = "Step $(k - 1) / $(nf - 1)", info))
         # test loads at the master node (offsets relative to its displaced position): axial force along the actuator or
         # the vertical, the lateral force, and the moment that moves the lateral force down to the top of the model
         N = Nv[k]; V = load_v * M1[k]; Mt = load_m * M1[k]; dir = ez
@@ -102,27 +136,29 @@ function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, secon
             apts = [z, top, p0, top, top .- (0, h, 0), top .+ (0, h, 0), top .- (h, 0, 0), top .+ (h, 0, 0), z .- (0, h, 0), z .+ (0, h, 0), z .- (h, 0, 0), z .+ (h, 0, 0)]
             for (i, p) in enumerate(apts); off_act[:, i, k] .= p; end
         end
-        ht = 1 / load_v
-        fh = has_act ? (j = jack(k); @sprintf("<span style=\"color:#bf0d8c\">━</span> F1, along the actuator: %.3f kip = N / cos β, %.3f%% above the axial load N = F1 cos β = %.3f kip<br>", j.F1, 100(1 / cos(j.β) - 1), Nv[k]) *
-                        @sprintf("<span style=\"color:#bf0d8c\">━</span> F2, lateral jack: %s kip, acting %s in above the plate (total lateral force F2 + F1 sin β: %s kip)<br>", fmt(j.F2), fmt(ht), fmt(load_v * M1[k]))) :
-                       (@sprintf("<span style=\"color:#bf0d8c\">━</span> axial component of F1 (F1 cos β): %s kip<br>", fmt(Nv[k])) *
-                        @sprintf("<span style=\"color:#bf0d8c\">━</span> total lateral force (F2 + F1 sin β): %s kip%s<br>", fmt(load_v * M1[k]), ht < 1e6 ? ", acting $(fmt(ht)) in above the plate" : ""))
-        abs(load_m) > 1e-9 && (fh *= @sprintf("<span style=\"color:#bf0d8c\">⟳</span> %s kip-in: lateral force moved down to the top of the modelled upright<br>", fmt(abs(Mt))))
-        for i in 1:nb
-            fh *= "<span style=\"color:#0b0b0b\">━</span> bolt $i tension: " * (bolt[i, k] > 1e-6 * bolt_ref ? fmt(bolt[i, k]) * " kip" : "0 (not engaged)") * "<br>"
-        end
-        fh *= "arrow length ∝ force, with a separate scale for the axial force, the lateral force and the bolts" * (has_act ? "; F1 is drawn along the actuator" : "")
+        ht = 1 / load_v; pk = "<span style=\"color:#bf0d8c\">━</span> "
+        fh = has_act ? (j = jack(k); @sprintf("%sF1 %.3f kip (N = F1 cos β = %.3f kip)<br>%sF2 %s kip, %s in above the plate<br>", pk, j.F1, Nv[k], pk, fmt(j.F2), fmt(ht))) :
+                       @sprintf("%saxial %s kip<br>%slateral %s kip%s<br>", pk, fmt(Nv[k]), pk, fmt(load_v * M1[k]), ht < 1e6 ? ", $(fmt(ht)) in above the plate" : "")
+        abs(load_m) > 1e-9 && (fh *= @sprintf("<span style=\"color:#bf0d8c\">⟳</span> %s kip-in at the top of the model<br>", fmt(abs(Mt))))
+        fh *= "<span style=\"color:#0b0b0b\">━</span> anchors " * join([bolt[i, k] > 1e-6 * bolt_ref ? fmt(bolt[i, k]) : "0" for i in 1:nb], ", ") * " kip"
         push!(notes_f, fh)
         if has_act
             j = jack(k); d1 = U[2, master]
-            push!(notes_a, @sprintf("<span style=\"color:#0d6673\">━</span> hinged at both ends, a = %s in (%.0f mm) between hinges; grey line: its position before loading<br>lateral displacement of the load point δ1: %s in<br>tilt β = arctan(δ1 / a): %.2f°",
-                                    fmt(jack_a), jack_a * 25.4, fmt(abs(d1)), abs(j.β) * 180 / π))
+            push!(notes_a, @sprintf("a = %s in (%.0f mm), grey = unloaded<br>δ1 = %s in, β = %.2f°", fmt(jack_a), jack_a * 25.4, fmt(abs(d1)), abs(j.β) * 180 / π))
         end
     end
-    iup = length(parts)   # the loads and the actuator sit on the upright
+    iup = isempty(up_els) ? 1 : 2   # the loads and the actuator sit on the upright
     overlays = [Overlay("Force vectors", :segments, fill(master, 60), off_load; requires = iup > 1 ? iup : 0, notes = notes_f),
                 Overlay("Bolt forces", :segments, repeat(Int.(m.bolt_nodes), inner = 10), off_bf; color = RGBAf(0.05, 0.05, 0.05, 1), toggle = false),
                 Overlay("Bolts", :markers, Int.(m.bolt_nodes), vcat(zeros(Float32, 2, length(m.bolt_nodes)), fill(Float32(plate_t / 2), 1, length(m.bolt_nodes))); color = RGBAf(0.62, 0.64, 0.67, 1), marker = (0.3, 0.18))]
+    # rotation gauges: the two flange points whose vertical displacements give θ = (w2 − w1) / h
+    rn = Int.(collect(m.rot_nodes)); hg = BasePlateFEA.centerline(inp.geometry)[1]; _, _, Hm = BasePlateFEA.rounded_heights(inp)
+    gauge_notes = [@sprintf("<span style=\"color:#e08a00\">●</span> rotation read at the two flange points %s in above the plate, %s in apart: θ = (w2 − w1) / h = %.5f rad",
+                            fmt(Hm), fmt(hg), θv[k]) for k in 1:nf]
+    append!(overlays, [Overlay("Rotation gauges", :segments, rn, zeros(Float32, 3, 2); color = RGBAf(0.88, 0.54, 0.0, 1), linewidth = 2.5,
+                               requires = iup > 1 ? iup : 0, notes = gauge_notes),
+                       Overlay("Rotation gauge points", :markers, rn, zeros(Float32, 3, 2); color = RGBAf(0.88, 0.54, 0.0, 1), marker = (0.3, 0.18),
+                               toggle = false, requires = iup > 1 ? iup : 0)])
     has_act && push!(overlays, Overlay("Actuator", :segments, [master, 0, 0, 0, 0, 0, 0, 0, master, master, master, master], off_act;
                                        color = ACTUATOR_COLORS, requires = iup, notes = notes_a))
     fields = [
@@ -153,6 +189,16 @@ function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, secon
     charts = [Chart("Base moment – rotation"; xlabel = "Rotation (rad)", ylabel = "Moment (kip-in)", curves = cv, marker = (x = θv, y = Mb), legend = isempty(curves) ? :none : :rb),
               Chart("Axial force – shortening"; xlabel = "Shortening at the rotation gauges (in)", ylabel = "Axial force (kip)",
                     curves = [curve(-hist.w[r1], hist.N[r1]), curve(-hist.w[r2], hist.N[r2]; linewidth = 1.2, linestyle = :dot)], marker = (x = -wv, y = Nv))]
+    # anchor law with the path of every anchor; the marker follows the anchor with the largest tension
+    el = [res.frames[k].u[BasePlateFEA.bolt_dof(m, i)] for i in 1:nb, k in 1:nf]
+    law = res.model.bolt_law; xmax = anchor_limits === nothing ? max(1.5 * maximum(el), 1e-3) : Float64(anchor_limits[2])
+    lx = vcat([d for d in law.d if 0 <= d < xmax], xmax)
+    lawf(d) = (j = searchsortedlast(law.d, d); j >= length(law.d) ? law.f[end] : law.f[j] + (law.f[j+1] - law.f[j]) * (d - law.d[j]) / (law.d[j+1] - law.d[j]))
+    ib = [argmax(bolt[:, k]) for k in 1:nf]; acols = ("#2a78d6", "#d9730d", "#2e8b57", "#8e44ad")
+    push!(charts, Chart("Anchor tension – elongation"; xlabel = "Anchor elongation (in)", ylabel = "Anchor tension (kip)",
+                        curves = vcat([curve(lx, lawf.(lx); color = (:gray40, 0.35), linewidth = 6, label = "Anchor law")],
+                                      [curve(max.(el[i, :], 0), bolt[i, :]; color = acols[mod1(i, 4)], linewidth = 1.8, label = "Anchor $i") for i in 1:nb]),
+                        marker = (x = [max(el[ib[k], k], 0) for k in 1:nf], y = [bolt[ib[k], k] for k in 1:nf]), legend = :rb, limits = anchor_limits))
     i1 = something(findlast(f -> f.step == 1, res.frames), 1)
     return VizData(model, frames; fields, overlays, charts, max_frames, keep = [i1], thickness_scale)
 end

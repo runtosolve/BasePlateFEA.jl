@@ -1,6 +1,8 @@
 # Makie viewer pages for the Barcelona validation runs, with the test curves overlaid.
 #   julia --project=makie_viewer makie_viewer/make_validation_viewers.jl <validation dir> <results dir> <suffix> [second_order] [max_frames]
 # Every `<type>_N<load>_<suffix>.jls` in <results dir> becomes `<validation dir>/viewers_makie/<same name>.html`.
+# BPFEA_ANCHOR_LIMITS="xmin,xmax,ymin,ymax" fixes the axes of the anchor tension–elongation chart on every page
+# (e.g. "0,0.6,0,6.5" so that the type B and C pages share the type A scale).
 using Serialization, DelimitedFiles, BasePlateFEA, ShowMeFEA
 include(joinpath(@__DIR__, "BasePlateViewer.jl"))
 using .BasePlateViewer
@@ -25,6 +27,7 @@ end
 
 function main(vdir, resdir, suffix, second_order = false, max_frames = 40)
     out = mkpath(joinpath(vdir, "viewers_makie"))
+    anchor_limits = haskey(ENV, "BPFEA_ANCHOR_LIMITS") ? Tuple(parse.(Float64, split(ENV["BPFEA_ANCHOR_LIMITS"], ","))) : nothing
     for f in sort(readdir(resdir))
         m = match(Regex("^([ABC])_N([0-9p]+)_$(suffix)\\.jls\$"), f)
         m === nothing && continue
@@ -33,7 +36,7 @@ function main(vdir, resdir, suffix, second_order = false, max_frames = 40)
         res = deserialize(joinpath(resdir, f))
         v = VizData(res; max_frames, second_order, history = full_history(joinpath(resdir, name * ".csv")),
                     actuator_length = 1250 / 25.4,   # axial jack of the Barcelona rig, hinge to hinge, 1250 mm
-                    curves = test_curves(vdir, typ, N))
+                    curves = test_curves(vdir, typ, N), anchor_limits)
         export_viewer(path, v; title = "Type $typ, N = $(m[2] |> x -> replace(x, "p" => ".")) kip", subtitle = name)
         println(name, ".html  ", round(filesize(path) / 1e6, digits = 1), " MB"); flush(stdout)
         res = v = nothing; GC.gc()
