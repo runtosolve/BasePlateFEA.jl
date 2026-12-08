@@ -3,6 +3,7 @@
 # Every `<type>_N<load>_<suffix>.jls` in <results dir> becomes `<validation dir>/viewers_makie/<same name>.html`.
 # BPFEA_ANCHOR_LIMITS="xmin,xmax,ymin,ymax" fixes the axes of the anchor tension–elongation chart on every page
 # (e.g. "0,0.6,0,6.5" so that the type B and C pages share the type A scale).
+# BPFEA_CONTACT_LIMITS="xmin,xmax,ymin,ymax" does the same for the contact stress–closure chart.
 using Serialization, DelimitedFiles, BasePlateFEA, ShowMeFEA
 include(joinpath(@__DIR__, "BasePlateViewer.jl"))
 using .BasePlateViewer
@@ -28,6 +29,7 @@ end
 function main(vdir, resdir, suffix, second_order = false, max_frames = 40)
     out = mkpath(joinpath(vdir, "viewers_makie"))
     anchor_limits = haskey(ENV, "BPFEA_ANCHOR_LIMITS") ? Tuple(parse.(Float64, split(ENV["BPFEA_ANCHOR_LIMITS"], ","))) : nothing
+    contact_limits = haskey(ENV, "BPFEA_CONTACT_LIMITS") ? Tuple(parse.(Float64, split(ENV["BPFEA_CONTACT_LIMITS"], ","))) : nothing
     for f in sort(readdir(resdir))
         m = match(Regex("^([ABC])_N([0-9p]+)_$(suffix)\\.jls\$"), f)
         m === nothing && continue
@@ -36,9 +38,9 @@ function main(vdir, resdir, suffix, second_order = false, max_frames = 40)
         res = deserialize(joinpath(resdir, f))
         v = VizData(res; max_frames, second_order, history = full_history(joinpath(resdir, name * ".csv")),
                     actuator_length = 1250 / 25.4,   # axial jack of the Barcelona rig, hinge to hinge, 1250 mm
-                    curves = test_curves(vdir, typ, N), anchor_limits)
+                    curves = test_curves(vdir, typ, N), anchor_limits, contact_limits)
         export_viewer(path, v; title = "Type $typ, N = $(m[2] |> x -> replace(x, "p" => ".")) kip", subtitle = name)
-        println(name, ".html  ", round(filesize(path) / 1e6, digits = 1), " MB"); flush(stdout)
+        println(name, ".html  ", round(filesize(path) / 1e6, digits = 1), " MB  max closure ", round(maximum(v.charts[end].marker.x), digits = 4)); flush(stdout)
         res = v = nothing; GC.gc()
     end
 end

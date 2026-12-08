@@ -10,7 +10,8 @@
 
 - `x`: `nnodes × 3` node coordinates
 - `conn`: element connectivity (3 or 4 node numbers, counter-clockwise)
-- `part`: plate number of each element (1 = base plate; 2…6 = lip, flange, web, flange, lip)
+- `part`: plate number of each element (1 = base plate; 2…6 = lip, flange, web, flange, lip; from 7 on the
+  flat strips of the rounded corners, see [`upright_walls`](@ref))
 - `thickness`, `hole`: element thickness (already reduced inside the holes) and hole marker
 - `beams`: `(node1, node2, kind)` rigid links, `kind` 1 = top cross-section, 2 = hole
 - `bp_nodes`: base plate nodes (each has a concrete dof and a contact link, in this order)
@@ -59,18 +60,48 @@ function _seeds(len, anchors, size, tol)
     return s
 end
 
-"plan-view start and end points of the five upright walls (plates 2…6 of `bp_Barcelona.m`) and their extra seed positions"
+"""
+    upright_walls(g, ym)
+
+Plan-view start and end points of the flat strips of the upright and their extra seed positions.
+The first five are the walls (plates 2…6 of `bp_Barcelona.m`: lip, flange, web, flange, lip); with
+a corner radius `g.r > 0` they are shortened to the tangent points and followed by the strips of
+the four corners (`g.corner_segments` each, in the order lip–flange, flange–web, web–flange,
+flange–lip), so the wall part numbers do not depend on the radius.
+"""
 function upright_walls(g::BasePlateGeometry, ym)
     h, b, c = centerline(g)
     yc = g.W / 2
     Dc = g.Dc
-    return [
-        (p1 = (Dc + b, yc + h / 2 - c), p2 = (Dc + b, yc + h / 2), anchors = Float64[]),
-        (p1 = (Dc + b, yc + h / 2), p2 = (Dc, yc + h / 2), anchors = [b - ym]),
-        (p1 = (Dc, yc + h / 2), p2 = (Dc, yc - h / 2), anchors = [c, h - c]),
-        (p1 = (Dc, yc - h / 2), p2 = (Dc + b, yc - h / 2), anchors = [ym]),
-        (p1 = (Dc + b, yc - h / 2), p2 = (Dc + b, yc - h / 2 + c), anchors = Float64[]),
-    ]
+    r = g.r
+    r >= 0 || throw(ArgumentError("the corner radius must not be negative"))
+    V = [(Dc + b, yc + h / 2 - c), (Dc + b, yc + h / 2), (Dc, yc + h / 2), (Dc, yc - h / 2), (Dc + b, yc - h / 2),
+         (Dc + b, yc - h / 2 + c)]                        # lip end, four corners, lip end
+    anchors = [Float64[], [b - ym], [c, h - c], [ym], Float64[]]
+    dir(k) = (d = (V[k+1][1] - V[k][1], V[k+1][2] - V[k][2]); l = hypot(d...); (d[1] / l, d[2] / l))
+    walls = NamedTuple{(:p1, :p2, :anchors),Tuple{NTuple{2,Float64},NTuple{2,Float64},Vector{Float64}}}[]
+    for k in 1:5
+        e = dir(k)
+        r1 = k == 1 ? 0.0 : r; r2 = k == 5 ? 0.0 : r      # the lip ends are not rounded
+        len = hypot(V[k+1][1] - V[k][1], V[k+1][2] - V[k][2])
+        len > r1 + r2 || throw(ArgumentError("the corner radius is too large for the upright walls"))
+        push!(walls, (p1 = (V[k][1] + r1 * e[1], V[k][2] + r1 * e[2]), p2 = (V[k+1][1] - r2 * e[1], V[k+1][2] - r2 * e[2]),
+                      anchors = anchors[k] .- r1))
+    end
+    r > 0 || return walls
+    n = g.corner_segments
+    n >= 1 || throw(ArgumentError("corner_segments must be at least 1"))
+    for k in 1:4                                           # corner at V[k+1], between walls k and k+1
+        e1 = dir(k); e2 = dir(k + 1); v = V[k+1]
+        ctr = (v[1] - r * e1[1] + r * e2[1], v[2] - r * e1[2] + r * e2[2])
+        pt(φ) = (ctr[1] + r * (e1[1] * sin(φ) - e2[1] * cos(φ)), ctr[2] + r * (e1[2] * sin(φ) - e2[2] * cos(φ)))
+        for i in 1:n
+            p1 = i == 1 ? walls[k].p2 : pt((i - 1) * π / 2n)
+            p2 = i == n ? walls[k+1].p1 : pt(i * π / 2n)
+            push!(walls, (p1 = p1, p2 = p2, anchors = Float64[]))
+        end
+    end
+    return walls
 end
 
 "centres of the two bolt holes"

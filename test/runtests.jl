@@ -90,4 +90,31 @@ const B = BasePlateFEA
         @test base_moment(res.model, f) > f.M                          # the axial force adds N·δ
         @test moment_rotation(res; second_order = true)[2][end] ≈ base_moment(res.model, f)
     end
+    @testset "rounded upright corners" begin
+        g0 = barcelona_geometry(:C)
+        gr = BasePlateGeometry(W = g0.W, L = g0.L, t = g0.t, Da = g0.Da, Dc = g0.Dc, Sa = g0.Sa, R = g0.R, h = g0.h, b = g0.b,
+                               c = g0.c, tu = g0.tu, r = 0.12, corner_segments = 2)
+        h, b, c = B.centerline(gr)
+        w0 = B.upright_walls(g0, 0.5b); wr = B.upright_walls(gr, 0.5b)
+        @test length(w0) == 5 && length(wr) == 5 + 4 * 2
+        len(w) = hypot(w.p2[1] - w.p1[1], w.p2[2] - w.p1[2])
+        @test sum(len, w0) ≈ h + 2b + 2c
+        @test sum(len, wr[1:5]) ≈ h + 2b + 2c - 8 * 0.12
+        @test all(len(w) ≈ 2 * 0.12 * sin(π / 8) for w in wr[6:end])           # chords of a quarter circle in two strips
+        # the strips form one continuous line from lip end to lip end
+        order = [1, 6, 7, 2, 8, 9, 3, 10, 11, 4, 12, 13, 5]
+        @test all(collect(wr[order[i]].p2) ≈ collect(wr[order[i+1]].p1) for i in 1:length(order)-1)
+        inp_r = BasePlateInput(geometry = gr, fe_size = 0.3)
+        mesh_r = generate_mesh(inp_r)
+        @test maximum(mesh_r.part) == 14 && length(mesh_r.frames) == 14
+        @test sum(mesh_r.bp_area) ≈ gr.L * gr.W rtol = 1e-10
+        res0 = analyze(inp; mesh, N = 10.0, Mmax = 8.0, verbose = false)
+        resr = analyze(inp_r; mesh = mesh_r, N = 10.0, Mmax = 8.0, verbose = false)
+        @test resr.status == :completed
+        θ0, M0 = moment_rotation(res0); θr, Mr = moment_rotation(resr)
+        @test M0[2] / θ0[2] ≈ Mr[2] / θr[2] rtol = 0.25                        # similar initial stiffness
+        f = resr.frames[end]
+        @test sum(f.contact_stress .* mesh_r.bp_area) - sum(f.bolt_force) ≈ 10.0 rtol = 1e-5
+    end
+
 end

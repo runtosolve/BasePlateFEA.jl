@@ -39,7 +39,7 @@ anchor tension–elongation chart, so that pages of different runs share one sca
 """
 function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, second_order::Bool = false, thickness_scale::Real = 1.0,
                            history = nothing, actuator_length::Real = 0.0, curves = [], top_plate::Bool = true, top_plate_size = (6.0, 6.0, 0.375),
-                           anchor_limits = nothing)
+                           anchor_limits = nothing, contact_limits = nothing)
     m = res.model.mesh; nn = size(m.x, 1); inp = res.model.inp
     els = [e for e in 1:length(m.conn) if !m.hole[e]]
     plate_els = [e for e in els if m.part[e] == 1]; up_els = [e for e in els if m.part[e] != 1]
@@ -148,7 +148,7 @@ function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, secon
         end
     end
     iup = isempty(up_els) ? 1 : 2   # the loads and the actuator sit on the upright
-    overlays = [Overlay("Force vectors", :segments, fill(master, 60), off_load; requires = iup > 1 ? iup : 0, notes = notes_f),
+    overlays = [Overlay("Force vectors", :segments, fill(master, 60), off_load; requires = iup > 1 ? iup : 0),
                 Overlay("Bolt forces", :segments, repeat(Int.(m.bolt_nodes), inner = 10), off_bf; color = RGBAf(0.05, 0.05, 0.05, 1), toggle = false),
                 Overlay("Bolts", :markers, Int.(m.bolt_nodes), vcat(zeros(Float32, 2, length(m.bolt_nodes)), fill(Float32(plate_t / 2), 1, length(m.bolt_nodes))); color = RGBAf(0.62, 0.64, 0.67, 1), marker = (0.3, 0.18))]
     # rotation gauges: the two flange points whose vertical displacements give θ = (w2 − w1) / h
@@ -156,11 +156,11 @@ function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, secon
     gauge_notes = [@sprintf("<span style=\"color:#e08a00\">●</span> rotation read at the two flange points %s in above the plate, %s in apart: θ = (w2 − w1) / h = %.5f rad",
                             fmt(Hm), fmt(hg), θv[k]) for k in 1:nf]
     append!(overlays, [Overlay("Rotation gauges", :segments, rn, zeros(Float32, 3, 2); color = RGBAf(0.88, 0.54, 0.0, 1), linewidth = 2.5,
-                               requires = iup > 1 ? iup : 0, notes = gauge_notes),
+                               requires = iup > 1 ? iup : 0),
                        Overlay("Rotation gauge points", :markers, rn, zeros(Float32, 3, 2); color = RGBAf(0.88, 0.54, 0.0, 1), marker = (0.3, 0.18),
                                toggle = false, requires = iup > 1 ? iup : 0)])
     has_act && push!(overlays, Overlay("Actuator", :segments, [master, 0, 0, 0, 0, 0, 0, 0, master, master, master, master], off_act;
-                                       color = ACTUATOR_COLORS, requires = iup, notes = notes_a))
+                                       color = ACTUATOR_COLORS, requires = iup))
     fields = [
         FieldDef(:vm_surf, "von Mises stress, shell surfaces"; unit = "ksi", top = :vm_top, bot = :vm_bot, yield = true),
         FieldDef(:vm_mid, "von Mises stress, mid-surface"; unit = "ksi", yield = true),
@@ -199,6 +199,19 @@ function ShowMeFEA.VizData(res::BasePlateFEA.Result; max_frames::Int = 40, secon
                         curves = vcat([curve(lx, lawf.(lx); color = (:gray40, 0.35), linewidth = 6, label = "Anchor law")],
                                       [curve(max.(el[i, :], 0), bolt[i, :]; color = acols[mod1(i, 4)], linewidth = 1.8, label = "Anchor $i") for i in 1:nb]),
                         marker = (x = [max(el[ib[k], k], 0) for k in 1:nf], y = [bolt[ib[k], k] for k in 1:nf]), legend = :rb, limits = anchor_limits))
+    # contact law with the path of the most loaded point of the run; the marker follows the largest contact stress of each step
+    cl = res.model.link_law; ncp = length(m.bp_nodes)
+    clo = [res.frames[k].u[BasePlateFEA.concrete_dof(m, i)] - res.frames[k].u[BasePlateFEA.plate_dof(m, i)] for i in 1:ncp, k in 1:nf]
+    cst = reduce(hcat, [f.contact_stress for f in res.frames])
+    ic = [argmax(cst[:, k]) for k in 1:nf]; imax = argmax(vec(maximum(cst, dims = 2)))
+    clawf(d) = (j = searchsortedlast(cl.d, d); j >= length(cl.d) ? cl.f[end] : cl.f[j] + (cl.f[j+1] - cl.f[j]) * (d - cl.d[j]) / (cl.d[j+1] - cl.d[j]))
+    cxmax = contact_limits === nothing ? max(1.5 * maximum(clo[ic[k], k] for k in 1:nf), 1.6 * minimum(d for d in cl.d if d > 0), 1e-6) : Float64(contact_limits[2])
+    cx = vcat(0.0, [d for d in cl.d if 0 < d < cxmax], cxmax)
+    push!(charts, Chart("Contact stress – closure"; xlabel = "Closure of the concrete contact (in)", ylabel = "Contact stress (ksi)",
+                        curves = [curve(cx, clawf.(cx); color = (:gray40, 0.35), linewidth = 6, label = "Contact law"),
+                                  curve(max.(clo[imax, :], 0), cst[imax, :]; color = acols[1], linewidth = 1.8, label = "Most loaded point")],
+                        marker = (x = [max(clo[ic[k], k], 0) for k in 1:nf], y = [cst[ic[k], k] for k in 1:nf]), legend = :rb,
+                        limits = contact_limits === nothing ? (0.0, cxmax, 0.0, 1.15 * clawf(cxmax)) : contact_limits))
     i1 = something(findlast(f -> f.step == 1, res.frames), 1)
     return VizData(model, frames; fields, overlays, charts, max_frames, keep = [i1], thickness_scale)
 end

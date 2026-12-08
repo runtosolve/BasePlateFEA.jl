@@ -4,7 +4,7 @@
 # --------------------------------------------------------------------------------------------
 
 """
-    BasePlateGeometry(; W, L, t, Da, Dc, Sa, R, h, b, c, tu, hole_sectors = 16)
+    BasePlateGeometry(; W, L, t, Da, Dc, Sa, R, h, b, c, tu, hole_sectors = 16, r = 0, corner_segments = 2)
 
 Lipped-C upright on a rectangular base plate with two anchor bolts, in the frame of
 `bp_Barcelona.m`: the plate occupies `0 ≤ x ≤ L`, `0 ≤ y ≤ W`, `z = 0`; the upright's axis of
@@ -14,6 +14,10 @@ holes (radius `R`) are at `x = L − Da`, `y = W/2 ± Sa/2`.
 `h`, `b`, `c` are the out-to-out web depth, flange width and lip length of the upright and `tu` its
 thickness; the model uses the centerline dimensions `h − tu`, `b − tu`, `c − tu/2`, with the web
 centerline at `x = Dc`.
+
+`r` is the centerline radius of the four upright corners (inside radius + `tu/2`); `r = 0` gives
+sharp corners as in `bp_Barcelona.m`. Each rounded corner is meshed with `corner_segments` flat
+strips whose edges lie on the arc.
 """
 Base.@kwdef struct BasePlateGeometry
     W::Float64
@@ -28,6 +32,8 @@ Base.@kwdef struct BasePlateGeometry
     c::Float64
     tu::Float64
     hole_sectors::Int = 16
+    r::Float64 = 0.0
+    corner_segments::Int = 2
 end
 
 "centerline dimensions `(h, b, c)` of the upright"

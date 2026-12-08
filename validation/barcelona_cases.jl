@@ -13,11 +13,16 @@ const BARCELONA = Dict(
            loads = [5.0, 7.5, 10.0, 12.5, 15.0, 20.0], θmax = 0.05),
 )
 
-"geometry of `bp_Barcelona.m` with the measured thicknesses"
+# Centerline corner radius of the uprights. It is not dimensioned in the test documents: scaling the type B
+# drawing gives an inside radius of about 1/16 in and an outside radius of about 0.17 in, i.e. about 0.12 in
+# at the centerline. The same value is assumed for types A and C. `BPFEA_CORNER_RADIUS` overrides it (0 = sharp).
+const UPRIGHT_CORNER_RADIUS = parse(Float64, get(ENV, "BPFEA_CORNER_RADIUS", "0.12"))
+
+"geometry of `bp_Barcelona.m` with the measured thicknesses and rounded upright corners"
 function barcelona_test_geometry(type::Symbol)
     g = barcelona_geometry(type); c = BARCELONA[type]
     return BasePlateGeometry(W = g.W, L = g.L, t = c.t, Da = g.Da, Dc = g.Dc, Sa = g.Sa, R = g.R,
-                             h = g.h, b = g.b, c = g.c, tu = c.tu)
+                             h = g.h, b = g.b, c = g.c, tu = c.tu, r = UPRIGHT_CORNER_RADIUS)
 end
 
 "model input: `plastic = false` is the elastic model with the settings of `bp_Barcelona.m`"
