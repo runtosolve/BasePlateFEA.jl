@@ -53,6 +53,8 @@ function main(outdir, N, tag, imp = 0.0, kb = 120.0, θmax = 0.08, typ = :A, max
         link_law = SpringLaw(vcat(-1000.0, 0.0, first.(pts)), vcat(0.0, 0.0, last.(pts)))
     end
     haskey(ENV, "BPFEA_LINK_AREA") && (extra = (; extra..., link_area = Symbol(ENV["BPFEA_LINK_AREA"])))   # :average or :tributary
+    haskey(ENV, "BPFEA_PATCH_FACTOR") && (extra = (; extra..., patch_factor = parse(Float64, ENV["BPFEA_PATCH_FACTOR"])))   # Boussinesq patch side / √(nodal area)
+    haskey(ENV, "BPFEA_FE_SIZE") && (extra = (; extra..., fe_size = parse(Float64, ENV["BPFEA_FE_SIZE"])))   # element size (in) of the plate and the lower upright
     mode = parse(Int, get(ENV, "BPFEA_MODE", "1"))
     inp = pure ? tall_input(typ; bolt_stiffness = kb, Ht = 1e9, extra...) : tall_input(typ; bolt_stiffness = kb, extra...)
     mesh = generate_mesh(inp)

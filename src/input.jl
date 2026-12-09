@@ -171,9 +171,9 @@ Materials
 - `Ec = 3410`, `νc = 0.2`: concrete half-space
 - `bolt_stiffness = 120` (kip/in), `bolt_yield = 3500` (kip), hardening to `2 fy` at `101 dy`
 - `bolt_law = nothing`: a `SpringLaw` for the anchors that replaces the three values above (for example a preloaded or slipping anchor)
-- `contact_stiffness = 1500` (ksi/in), `contact_yield = 8` (ksi), hardening to `1.05 fy` at `101 dy`:
-  concrete contact law with crushing, fitted to the Barcelona type C tests (December 2026). The
-  MATLAB values are 5000, 50 and 11.
+- `contact_stiffness = 1000` (ksi/in), `contact_yield = 8` (ksi), hardening to `1.05 fy` at `101 dy`:
+  concrete contact law with crushing, fitted to the Barcelona type C tests (December 2026) together
+  with `patch_factor = 1`. The MATLAB values are 5000, 50 and 11.
 - `friction_stiffness = 0.1`, `hole_stiffness = 1.0` (kip/in per node, in-plane x and y)
 - `top_mpc = (A = 100, Iy = 1e4, Iz = 1e4, J = 1e2)`, `hole_mpc = (A = 1, Iy = 1, Iz = 1, J = 1)`:
   section properties of the rigid-link beams (steel `E`, `G`)
@@ -187,7 +187,9 @@ Shell element options (Tri/QuadShellFiniteElement.jl)
   only for parts with a plastic steel, `:all` for every shell element, `:none` never (linear)
 
 Concrete discretization
-- `patch_factor = 0.1`: side of the square Boussinesq patch as a fraction of √(nodal area)
+- `patch_factor = 1.0`: side of the square Boussinesq patch as a fraction of √(nodal area). With 1 each
+  nodal force loads the half-space over the node's whole tributary area and the initial stiffness
+  does not depend on the mesh; the MATLAB value is 0.1
 - `concrete_threshold = 0.01`: entries of the concrete stiffness matrix below this fraction of
   the largest entry are dropped
 - `link_area = :tributary`: nodal area used to turn the contact law into forces (`:tributary`, each
@@ -212,7 +214,7 @@ Base.@kwdef struct BasePlateInput
     bolt_yield::Float64 = 3500.0
     bolt_hardening::Float64 = 2.0
     bolt_law::Union{Nothing,SpringLaw} = nothing
-    contact_stiffness::Float64 = 1500.0
+    contact_stiffness::Float64 = 1000.0
     contact_yield::Float64 = 8.0
     contact_hardening::Float64 = 1.05
     friction_stiffness::Float64 = 0.1
@@ -227,7 +229,7 @@ Base.@kwdef struct BasePlateInput
     nlayers::Int = 5
     layer_rule::Symbol = :simpson
     nonlinear_elements::Symbol = :auto
-    patch_factor::Float64 = 0.1
+    patch_factor::Float64 = 1.0
     concrete_threshold::Float64 = 0.01
     link_area::Symbol = :tributary
 end

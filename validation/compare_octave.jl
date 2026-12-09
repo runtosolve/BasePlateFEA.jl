@@ -12,7 +12,7 @@ function main(vdir)
     for typ in (:A, :B, :C), N in (5.0, 10.0, 15.0, 20.0)
         tag = "$(typ)_N$(Int(N))"
         inp = BasePlateInput(geometry = barcelona_geometry(typ), contact_stiffness = 5000.0, contact_yield = 50.0,
-                             contact_hardening = 11.0, link_area = :average)   # the MATLAB contact model
+                             contact_hardening = 11.0, link_area = :average, patch_factor = 0.1)   # the MATLAB contact model
         mesh = mesh_from_matlab(dir, tag, inp)
         nn = B.nnodes(mesh); ncb = length(mesh.bp_nodes)
         rdK(name, n) = (t = readdlm(joinpath(dir, "$(tag)_$(name).txt"), ','); sparse(Int.(t[:, 1]), Int.(t[:, 2]), t[:, 3], n, n))

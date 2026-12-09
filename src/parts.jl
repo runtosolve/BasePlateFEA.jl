@@ -93,6 +93,9 @@ function support_stiffness(m::Mesh, inp::BasePlateInput)
     return spdiagm(0 => k)
 end
 
+"corner term of the settlement under a uniformly loaded rectangle (Love 1929), finite when the point lies on an edge or a corner of the patch"
+_love(X, Y) = (X == 0 ? 0.0 : X * asinh(Y / abs(X))) + (Y == 0 ? 0.0 : Y * asinh(X / abs(Y)))
+
 """
     concrete_stiffness(m, inp) -> SparseMatrixCSC
 
@@ -112,10 +115,7 @@ function concrete_stiffness(m::Mesh, inp::BasePlateInput)
         p = 1 / (4 * a * b)
         for co in 1:n
             x = vx[co] - vx[ro]; y = vy[co] - vy[ro]
-            uu = (x + a) * log((y + b + hypot(y + b, x + a)) / (y - b + hypot(y - b, x + a)))
-            uu += (y + b) * log((x + a + hypot(y + b, x + a)) / (x - a + hypot(y + b, x - a)))
-            uu += (x - a) * log((y - b + hypot(y - b, x - a)) / (y + b + hypot(y + b, x - a)))
-            uu += (y - b) * log((x - a + hypot(y - b, x - a)) / (x + a + hypot(y - b, x + a)))
+            uu = _love(x + a, y + b) - _love(x + a, y - b) - _love(x - a, y + b) + _love(x - a, y - b)
             F[ro, co] = uu * p * coef
         end
     end
